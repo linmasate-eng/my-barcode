@@ -232,6 +232,9 @@
         
         #section-weight { display: flex; flex-direction: column; align-items: center; width: 100%; }
         #section-price { display: none; flex-direction: column; align-items: center; width: 100%; }
+
+        .send-btn { width:100%; margin-top:12px; padding:12px; border:0; border-radius:12px; background:linear-gradient(135deg,#4e8752,#386641); color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
+        .send-btn:active { transform:scale(.98); }
     </style>
 </head>
 <body>
@@ -435,6 +438,7 @@
                         <span class="item-code" id="w-code-text-${i.id}">${code}</span>
                     </div>
                     <canvas id="cw-${i.id}"></canvas>
+                    <button class="send-btn" onclick="sendWeightToPos(${i.id})">发送到收银机</button>
                 </div>`;
             }).join('');
             
@@ -581,6 +585,7 @@
                         <span class="item-code" id="p-code-text-${i.id}">${code}</span>
                     </div>
                     <canvas id="cp-${i.id}"></canvas>
+                    <button class="send-btn" onclick="sendPriceToPos(${i.id})">发送到收银机</button>
                 </div>`;
             }).join('');
             
@@ -650,6 +655,27 @@
             let h = JSON.parse(localStorage.getItem(key) || '[]').filter(x => x.id !== id);
             localStorage.setItem(key, JSON.stringify(h));
             type === 'w' ? renderWeightList() : renderPriceList();
+        }
+
+        // Android WebView 桥接：仅向已配对并连接的 POS 发送数字条码。
+        function sendWeightToPos(id) {
+            const el = document.getElementById(`w-code-text-${id}`);
+            sendToPos(el ? el.innerText.trim() : "");
+        }
+        function sendPriceToPos(id) {
+            const el = document.getElementById(`p-code-text-${id}`);
+            sendToPos(el ? el.innerText.trim() : "");
+        }
+        function sendToPos(code) {
+            if (!/^\d{13}$/.test(String(code))) { alert("条码格式不正确"); return; }
+            if (!window.BarcodeBridge || typeof window.BarcodeBridge.sendBarcode !== "function") {
+                alert("当前不是蓝牙桥接版，请从手机桌面的条码助手打开"); return;
+            }
+            const result = window.BarcodeBridge.sendBarcode(String(code), true);
+            if (result === "SENT") alert("条码发送指令已提交：" + code);
+            else if (result === "NOT_CONNECTED") alert("蓝牙尚未连接，请先点击 APK 上方的初始化蓝牙和选择收银机");
+            else if (result === "INVALID_CODE") alert("条码格式不正确");
+            else alert("发送失败：" + result);
         }
     </script>
 </body>
