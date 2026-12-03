@@ -111,7 +111,7 @@ textarea{min-height:64px;resize:vertical}
     <button class="btn" id="clipReadBtn">读取剪贴板并生成会员号</button>
     <button class="btn main" id="batchGenBtn">生成会员号</button>
     <button class="btn danger" id="batchClearBtn">清空所有会员号</button>
-    <div class="hint">👇 发码列表 (点击发送到收银机，满5次自动消失):</div>
+    <div class="hint">👇 发码列表 (点击复制，满5次自动消失):</div>
     <div id="batchList"></div>
   </section>
 
@@ -122,7 +122,7 @@ textarea{min-height:64px;resize:vertical}
     <input id="wWeight" placeholder="重量 (kg)，如: 0.525" inputmode="decimal">
     <input id="wNote" placeholder="备注 (如: 鸡蛋)">
     <button class="btn main" id="wGenBtn" style="margin-top:12px">生成并保存条码</button>
-    <div class="hint">👇 7系条码列表 (点击卡片标题发送到收银机，支持动态打折/改重):</div>
+    <div class="hint">👇 7系条码列表 (点击卡片标题复制，支持动态打折/改重):</div>
     <div id="wList"></div>
   </section>
 
@@ -133,9 +133,9 @@ textarea{min-height:64px;resize:vertical}
     <input id="pUnit" placeholder="原单价 (元/kg)" inputmode="decimal">
     <input id="pTotal" placeholder="原总价 (元)" inputmode="decimal">
     <input id="pNote" placeholder="备注 (如: 青瓜)">
-    <label class="chk"><input type="checkbox" id="pAutoCopy"> 生成后立即发送到收银机</label>
+    <label class="chk"><input type="checkbox" id="pAutoCopy"> 生成后立即复制条码</label>
     <button class="btn gold" id="pGenBtn">换算并生成条码</button>
-    <div class="hint">👇 价格换算发码列表 (点击卡片标题发送到收银机，支持动态打折/改单价):</div>
+    <div class="hint">👇 价格换算发码列表 (点击卡片标题复制，支持动态打折/改单价):</div>
     <div id="pList"></div>
   </section>
 </div>
@@ -162,30 +162,17 @@ function toast(msg){
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
 }
 
-/* ---------- APK 原生蓝牙 HID 桥接发送 ---------- */
-function sendToCashier(text, label){
-  const code = String(text ?? "").trim();
-  if (!code) { toast("没有可发送的数字"); return false; }
-  const bridge = window.BarcodeBridge;
-  if (!bridge || typeof bridge.sendBarcode !== "function"){
-    toast("未检测到蓝牙桥接，请从7系条码助手APK打开");
-    return false;
-  }
-  try {
-    // 第二个参数 true：请求发送数字后追加回车；最终是否回车由 APK 的回车开关控制。
-    const result = bridge.sendBarcode(code, true);
-    if (result === "SENT") {
-      toast(`${label || "已发送到收银机"}: ${code}`);
-      return true;
-    }
-    if (result === "NOT_CONNECTED") toast("蓝牙尚未连接，请初始化蓝牙并选择收银机");
-    else if (result === "INVALID_CODE") toast("条码内容无效，只能发送数字");
-    else toast("发送失败，请检查蓝牙连接和收银机选择");
-    return false;
-  } catch (err) {
-    toast("发送失败，请检查蓝牙连接后重试");
-    return false;
-  }
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  try { // 兼容旧浏览器 / 非 https
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.cssText = "position:fixed;opacity:0;top:0";
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    const ok = document.execCommand("copy"); ta.remove(); return ok;
+  } catch { return false; }
+}
+async function copyAndToast(text, label){
+  toast((await copyText(text)) ? `${label || "已复制"}: ${text}` : "复制失败，请长按条码手动复制");
 }
 
 /* ---------- 条码核心逻辑 (与 APK 一致) ---------- */
@@ -276,7 +263,7 @@ function renderBatchList(){
     b.className = "member";
     b.textContent = `NO.${o.serial} [${o.note}] ➔ ${o.content}  (已用: ${o.clickCount || 0} / 5)`;
     b.onclick = async () => {
-      if (!sendToCashier(o.content, "会员号已发送")) return;
+      await copyAndToast(o.content, "已复制会员号");
       const next = [];
       loadJson("batch_members").forEach(x => {
         if (x.id !== o.id) return next.push(x);
@@ -337,8 +324,8 @@ function buildCard(kind, obj){
   den.checked = !!obj.discountEnabled;
   dval.value = f(obj.discountVal, 3);
 
-  /* 头部：点击标题发送到收银机，箭头展开，叉号删除 */
-  q(".head").onclick = () => sendToCashier(makeCode(sku, computedGrams(obj)), "条码已发送");
+  /* 头部：点击标题复制，箭头展开，叉号删除 */
+  q(".head").onclick = () => copyAndToast(makeCode(sku, computedGrams(obj)), "已复制条码");
   q(".exp").onclick = e => {
     e.stopPropagation();
     const open = el.classList.toggle("open");
@@ -448,7 +435,7 @@ $("pGenBtn").onclick = async () => {
   const obj = { id: Date.now(), sku, baseGrams, totalPrice: t, unitPrice: u, note: n, discountEnabled: false, discountVal: 5 };
   saveJson(KEYS.p, [obj].concat(loadJson(KEYS.p)));
   $("pTotal").value = ""; renderCards("p");
-  if ($("pAutoCopy").checked) sendToCashier(makeCode(sku, baseGrams), "条码已发送");
+  if ($("pAutoCopy").checked) await copyAndToast(makeCode(sku, baseGrams), "条码生成成功并已复制");
   else toast("条码生成成功！");
 };
 
