@@ -165,18 +165,26 @@ function toast(msg){
 /* ---------- APK 原生蓝牙 HID 桥接发送 ---------- */
 function sendToCashier(text, label){
   const code = String(text ?? "").trim();
-  if (!code) return toast("没有可发送的数字");
+  if (!code) { toast("没有可发送的数字"); return false; }
   const bridge = window.BarcodeBridge;
   if (!bridge || typeof bridge.sendBarcode !== "function"){
-    return toast("未检测到蓝牙桥接，请从7系条码助手APK打开");
+    toast("未检测到蓝牙桥接，请从7系条码助手APK打开");
+    return false;
   }
   try {
-    // 第二个参数 true：发送数字后追加回车，便于收银软件确认条码
+    // 第二个参数 true：请求发送数字后追加回车；最终是否回车由 APK 的回车开关控制。
     const result = bridge.sendBarcode(code, true);
-    if (result === false) return toast("发送失败，请检查蓝牙连接和收银机选择");
-    toast(`${label || "已发送到收银机"}: ${code}`);
+    if (result === "SENT") {
+      toast(`${label || "已发送到收银机"}: ${code}`);
+      return true;
+    }
+    if (result === "NOT_CONNECTED") toast("蓝牙尚未连接，请初始化蓝牙并选择收银机");
+    else if (result === "INVALID_CODE") toast("条码内容无效，只能发送数字");
+    else toast("发送失败，请检查蓝牙连接和收银机选择");
+    return false;
   } catch (err) {
     toast("发送失败，请检查蓝牙连接后重试");
+    return false;
   }
 }
 
@@ -268,7 +276,7 @@ function renderBatchList(){
     b.className = "member";
     b.textContent = `NO.${o.serial} [${o.note}] ➔ ${o.content}  (已用: ${o.clickCount || 0} / 5)`;
     b.onclick = async () => {
-      sendToCashier(o.content, "会员号已发送");
+      if (!sendToCashier(o.content, "会员号已发送")) return;
       const next = [];
       loadJson("batch_members").forEach(x => {
         if (x.id !== o.id) return next.push(x);
